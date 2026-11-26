@@ -10,7 +10,7 @@ so the process can be stopped and brought back later with `claude --resume <id>`
 
 claude-sleeper does that automatically:
 
-- Every 15 minutes, a systemd timer checks all claude panes in herdr.
+- Every 15 minutes, a timer (systemd on Linux, launchd on macOS) checks all claude panes in herdr.
 - A session idle for more than 24 hours is stopped and replaced by a placeholder screen in the same pane:
 
   ```
@@ -31,9 +31,10 @@ claude-sleeper does that automatically:
 
 ## Requirements
 
-- Linux (reads `/proc`), Python 3, a systemd user session
+- Linux (reads `/proc`) with a systemd user session, or macOS (uses `ps` and launchd)
+- Python 3.9 or newer at `/usr/bin/python3` (on macOS that is the one from the Xcode Command Line Tools)
 - herdr 0.9.2 or newer (custom agent resume commands); tested with 0.9.5
-- Claude Code, tested with 2.1.330; the herdr Claude integration installed (`herdr integration install claude`)
+- Claude Code, tested with 2.1.330 (Linux) and 2.1.332 (macOS); the herdr Claude integration installed (`herdr integration install claude`)
 - `~/.local/bin` on `PATH` in your pane shells
 
 ## Install
@@ -42,14 +43,26 @@ claude-sleeper does that automatically:
 ./install.sh
 ```
 
-This symlinks `bin/claude-sleeper` and `bin/claude-wake` into `~/.local/bin`, and links the units in
-`systemd/` with `systemctl --user link`. Edits in this repo take effect directly. Re-running it is safe.
-It does not enable the timer. Check with a dry run first, then enable it:
+This symlinks `bin/claude-sleeper` and `bin/claude-wake` into `~/.local/bin`, and on Linux links the
+units in `systemd/` with `systemctl --user link`. Edits in this repo take effect directly. Re-running
+it is safe. It does not enable the timer. Check with a dry run first, then enable it:
 
 ```sh
 claude-sleeper --dry-run
 systemctl --user enable --now claude-sleeper.timer
 ```
+
+On macOS the timer is a launchd agent. Enabling it means copying it into place and loading it:
+
+```sh
+claude-sleeper --dry-run
+cp launchd/io.github.jantvrdik.claude-sleeper.plist ~/Library/LaunchAgents/
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/io.github.jantvrdik.claude-sleeper.plist
+```
+
+The agent's `PATH` is `~/.local/bin`, `/opt/homebrew/bin`, `/usr/local/bin`, `/usr/bin` and `/bin`.
+If `herdr` lives elsewhere, edit the copied plist. The agent is a copy, so repeat the `cp` and reload
+it after the plist in this repo changes.
 
 ## Usage
 
@@ -71,7 +84,8 @@ Examples:
 ```sh
 claude-sleeper --dry-run                        # what would the timer do right now?
 claude-sleeper --pane wN:p7 --idle-hours 0      # put one pane to sleep immediately
-journalctl --user -u claude-sleeper             # what has the timer done?
+journalctl --user -u claude-sleeper             # what has the timer done? (Linux)
+tail ~/Library/Logs/claude-sleeper.log          # what has the timer done? (macOS)
 claude-wake <session-id>                        # bring back a 💤 screen you left with Ctrl+C
 ```
 
@@ -183,6 +197,14 @@ systemctl --user disable --now claude-sleeper.timer
 rm ~/.config/systemd/user/claude-sleeper.service ~/.config/systemd/user/claude-sleeper.timer
 rm ~/.local/bin/claude-sleeper ~/.local/bin/claude-wake
 systemctl --user daemon-reload
+```
+
+On macOS:
+
+```sh
+launchctl bootout gui/$(id -u)/io.github.jantvrdik.claude-sleeper
+rm ~/Library/LaunchAgents/io.github.jantvrdik.claude-sleeper.plist
+rm ~/.local/bin/claude-sleeper ~/.local/bin/claude-wake
 ```
 
 ## License
