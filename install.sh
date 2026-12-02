@@ -2,6 +2,7 @@
 # Link herdr-claude-sleeper into place. Safe to re-run; edits in this repo take effect directly.
 #   ~/.local/bin/claude-sleeper, ~/.local/bin/claude-wake  -> bin/
 #   systemd user units claude-sleeper.{service,timer}       -> systemd/  (via `systemctl --user link`, Linux only)
+#   herdr action claude-sleeper.sleep-current               -> herdr-plugin.toml
 # The timer is NOT enabled; do that yourself once a dry run looks right.
 # On macOS the timer is a launchd agent, launchd/*.plist; nothing is copied until you enable it.
 set -euo pipefail
@@ -34,6 +35,10 @@ if [ "$(uname)" != Darwin ]; then
 	systemctl --user daemon-reload
 fi
 
+herdr_bin="${HERDR_BIN_PATH:-herdr}"
+"$herdr_bin" plugin link "$repo" >/dev/null
+echo "linked herdr action claude-sleeper.sleep-current"
+
 case ":$PATH:" in
 	*":$bin_dir:"*) ;;
 	*) echo "warning: $bin_dir is not on PATH; herdr needs to find claude-wake there after a restart" >&2 ;;
@@ -56,5 +61,6 @@ Installed. Next steps:
   claude-sleeper --dry-run                             # see what would be put to sleep
   systemctl --user enable --now claude-sleeper.timer   # run it every 15 minutes
   journalctl --user -u claude-sleeper                  # logs
+  herdr plugin action invoke claude-sleeper.sleep-current  # sleep the focused Claude pane
 EOF
 fi
