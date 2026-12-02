@@ -37,6 +37,7 @@ PROJECTS_DIR = HOME / ".claude/projects"
 WAKE = shutil.which("claude-wake") or str(HOME / ".local/bin/claude-wake")
 PENDING_GIVE_UP_SECS = 2 * 3600  # stop trying to type a pending wake command after this
 HERDR = os.environ.get("HERDR_BIN_PATH") or shutil.which("herdr") or str(HOME / ".local/bin/herdr")
+PROCFS = sys.platform.startswith("linux")
 # Claude Code session ids are UUIDs. Anything else is never typed into a shell or used in a path.
 SESSION_ID = re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
 
@@ -149,16 +150,29 @@ def last_transcript_ts(session_id):
 
 def background_jobs(pid):
     """Children of claude that are Bash-tool commands (background jobs, monitors)."""
-    jobs = []
+    return [child for child, cmd in children(pid) if "/.claude/shell-snapshots/" in cmd]
+
+
+def children(pid):
+    if not PROCFS:
+        rows = (line.split(None, 2) for line in ps("-axww", "-o", "pid=,ppid=,command=").splitlines())
+        return [(r[0], r[2]) for r in rows if len(r) == 3 and r[1] == str(pid)]
+    found = []
     for task in Path(f"/proc/{pid}/task").glob("*/children"):
         for child in task.read_text().split():
             try:
                 cmd = Path(f"/proc/{child}/cmdline").read_bytes().replace(b"\0", b" ").decode()
             except OSError:
                 continue
-            if "/.claude/shell-snapshots/" in cmd:
-                jobs.append(child)
-    return jobs
+            found.append((child, cmd))
+    return found
+
+
+def ps(*args):
+    p = subprocess.run(["/bin/ps", *args], capture_output=True, text=True, timeout=30)
+    if p.returncode != 0 and (p.stdout.strip() or p.stderr.strip()):
+        raise OSError(f"ps {' '.join(args)}: {p.stderr.strip()[:300]}")
+    return p.stdout
 
 
 def read_registry(pid):
@@ -213,6 +227,8 @@ def evaluate(agent, session, idle_secs, now, ignore_focus=False):
 
 def has_exited(pid):
     """True once the process is gone or only a zombie waiting to be reaped."""
+    if not PROCFS:
+        return ps("-o", "stat=", "-p", str(pid)).strip()[:1] in ("", "Z")
     try:
         stat = Path(f"/proc/{pid}/stat").read_text()
     except OSError:
