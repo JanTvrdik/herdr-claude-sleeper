@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Link herdr-claude-sleeper into place. Safe to re-run; edits in this repo take effect directly.
 #   ~/.local/bin/claude-sleeper, ~/.local/bin/claude-wake  -> bin/
-#   systemd user units claude-sleeper.{service,timer}       -> systemd/  (via `systemctl --user link`)
+#   systemd user units claude-sleeper.{service,timer}       -> systemd/  (via `systemctl --user link`, Linux only)
 #   herdr action claude-sleeper.sleep-current               -> herdr-plugin.toml
 # The timer is NOT enabled; do that yourself once a dry run looks right.
+# On macOS the timer is a launchd agent, launchd/*.plist; nothing is copied until you enable it.
 set -euo pipefail
 
 repo=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -21,16 +22,18 @@ for f in claude-sleeper claude-wake; do
 	echo "linked $target -> $repo/bin/$f"
 done
 
-for u in claude-sleeper.service claude-sleeper.timer; do
-	target="$unit_dir/$u"
-	if [ -e "$target" ] && [ ! -L "$target" ]; then
-		echo "error: $target exists and is not a symlink; move it away first" >&2
-		exit 1
-	fi
-	systemctl --user link "$repo/systemd/$u" >/dev/null
-	echo "linked $target -> $repo/systemd/$u"
-done
-systemctl --user daemon-reload
+if [ "$(uname)" != Darwin ]; then
+	for u in claude-sleeper.service claude-sleeper.timer; do
+		target="$unit_dir/$u"
+		if [ -e "$target" ] && [ ! -L "$target" ]; then
+			echo "error: $target exists and is not a symlink; move it away first" >&2
+			exit 1
+		fi
+		systemctl --user link "$repo/systemd/$u" >/dev/null
+		echo "linked $target -> $repo/systemd/$u"
+	done
+	systemctl --user daemon-reload
+fi
 
 herdr_bin="${HERDR_BIN_PATH:-herdr}"
 "$herdr_bin" plugin link "$repo" >/dev/null
@@ -41,7 +44,18 @@ case ":$PATH:" in
 	*) echo "warning: $bin_dir is not on PATH; herdr needs to find claude-wake there after a restart" >&2 ;;
 esac
 
-cat <<EOF
+if [ "$(uname)" = Darwin ]; then
+	plist=io.github.jantvrdik.claude-sleeper.plist
+	cat <<EOF
+
+Installed. Next steps:
+  claude-sleeper --dry-run                             # see what would be put to sleep
+  cp "$repo/launchd/$plist" ~/Library/LaunchAgents/ \\
+    && launchctl bootstrap gui/\$(id -u) ~/Library/LaunchAgents/$plist   # run it every 15 minutes
+  tail ~/Library/Logs/claude-sleeper.log               # logs
+EOF
+else
+	cat <<EOF
 
 Installed. Next steps:
   claude-sleeper --dry-run                             # see what would be put to sleep
@@ -49,3 +63,4 @@ Installed. Next steps:
   journalctl --user -u claude-sleeper                  # logs
   herdr plugin action invoke claude-sleeper.sleep-current  # sleep the focused Claude pane
 EOF
+fi

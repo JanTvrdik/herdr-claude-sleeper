@@ -3,7 +3,7 @@ name = "Claude Sleeper"
 version = "0.1.0"
 min_herdr_version = "0.9.2"
 description = "Put an idle Claude Code session to sleep on demand"
-platforms = ["linux"]
+platforms = ["linux", "macos"]
 
 [[actions]]
 id = "sleep-current"
